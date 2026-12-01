@@ -81,7 +81,7 @@ type PrometheusMetric struct {
 	// MCP labels are only populated for MCP records; non-MCP records produce empty strings.
 	// A label of the form `tag_<name>` resolves to the value of the first entry in the record's
 	// `Tags` with prefix `<name>-`, or an empty string if none matches. `<name>` cannot be one of
-	// the reserved names (`key`, `org`, `api`, `pol`, `dev`, `trace_id`, `trace`).
+	// the reserved names (`key`, `org`, `api`, `pol`, `dev`, `trace_id`, `trace`, `trace-id`).
 	Labels []string `json:"labels" mapstructure:"labels"`
 
 	// MCPOnly marks a metric as MCP-specific: it is only processed for records where IsMCPRecord() is true.
@@ -139,6 +139,9 @@ var (
 		"dev":      {},
 		"trace_id": {},
 		"trace":    {},
+		// Not a valid label name under client_golang v1.16; reserved so a client that accepts
+		// UTF-8 label names cannot expose the "trace-id-" tag.
+		"trace-id": {},
 	}
 )
 

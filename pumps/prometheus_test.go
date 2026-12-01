@@ -137,6 +137,18 @@ func TestPrometheusInitVec(t *testing.T) {
 			isEnabled:   false,
 		},
 		{
+			// "trace-id" is the gateway's exact trace tag prefix. It must be rejected by the
+			// reserved check, not only by client_golang's label-name validation.
+			testName: "Reserved tag name trace-id",
+			customMetric: PrometheusMetric{
+				Name:       "testReservedTagMetric",
+				MetricType: counterType,
+				Labels:     []string{"tag_trace-id"},
+			},
+			expectedErr: errors.New("reserved tag name:trace-id"),
+			isEnabled:   false,
+		},
+		{
 			testName: "Reserved tag name with surrounding whitespace is trimmed before the check",
 			customMetric: PrometheusMetric{
 				Name:       "testReservedTagMetric",
@@ -1101,8 +1113,8 @@ func TestPrometheusGetLabelsValues_TagLabels(t *testing.T) {
 	})
 
 	for _, obfuscate := range []bool{false, true} {
-		t.Run(fmt.Sprintf("reserved-name protection: tag_ never aliases decoded.APIKey via the 7 reserved names (ObfuscateAPIKeys=%v)", obfuscate), func(t *testing.T) {
-			// This proves only that reservedTagNames' 7 fixed entries keep tag_ resolution away
+		t.Run(fmt.Sprintf("reserved-name protection: tag_ never aliases decoded.APIKey via the 8 reserved names (ObfuscateAPIKeys=%v)", obfuscate), func(t *testing.T) {
+			// This proves only that reservedTagNames' 8 fixed entries keep tag_ resolution away
 			// from decoded.APIKey. It does not prove tag_<name> is safe against every sensitive
 			// value: see "resolves against an operator-configured header-derived tag" below.
 			metric := PrometheusMetric{
