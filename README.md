@@ -70,6 +70,7 @@ The table below provides details on the fields within each `tyk_analytics` recor
 - [Timestream](#timestream-config)
 - [AWS SQS](#SQS-config)
 - [AWS Kinesis](#Kinesis-config)
+- [HTTP](#http-config)
 
 # Configuration:
 
@@ -241,6 +242,8 @@ In `uptime_pump_config` you can configure a SQL uptime pump. To do that, you nee
 You can also use different types of SQL Uptime pumps, like `postgres` or `mysql` using the `type` field.
 
 > **Note**: From v1.12.0 onwards, SQLite is no longer supported as a SQL Pump type.
+
+The PostgreSQL connection pool options documented under [SQL Pump](#sql-pump) apply here too, via a `postgres` block. The uptime pump maintains its own connection pool, so its limits are separate from those of every other SQL pump. Its environment variables use the `TYK_PMP_UPTIMEPUMPCONFIG_POSTGRES_` prefix, for example `TYK_PMP_UPTIMEPUMPCONFIG_POSTGRES_MAXOPENCONNECTIONS`.
 
 ###### JSON / Conf file Example
 
@@ -1077,6 +1080,8 @@ Supported in Tyk Pump v1.0.0+
 
 `"tag"` - Prefix tag
 
+`"include_tags"` - If set to `true`, includes the `tags` field from the analytics record in the output. Defaults to `false`, so the emitted message is unchanged when upgrading. Env var: `TYK_PMP_PUMPS_SYSLOG_META_INCLUDETAGS`. See [Output fields](#output-fields) below before enabling it on high-tag deployments.
+
 When working with FluentD, you should provide a [FluentD Parser](https://docs.fluentd.org/input/syslog) based on the OS you are using so that FluentD can correctly read the logs
 
 ```.json
@@ -1089,6 +1094,59 @@ When working with FluentD, you should provide a [FluentD Parser](https://docs.fl
     "tag": "syslog-pump"
   }
 ```
+
+###### Output fields
+
+Each analytics record is written as a single line containing `timestamp`, `method`, `path`,
+`raw_path`, `response_code`, `alias`, `api_key`, `api_version`, `api_name`, `api_id`, `org_id`,
+`oauth_id`, `raw_request`, `request_time_ms`, `raw_response`, `ip_address`, `host`,
+`content_length`, `user_agent` and `tags`.
+
+`tags` is **only emitted when `include_tags` is set to `true`** — by default it is absent, so
+upgrading does not change the message your collector receives. When enabled, it carries the tags
+the gateway attached to the request (key, organisation, API, policy and developer identifiers, plus
+any tags set on the session or API definition), and is present on every record, rendering as
+`tags:[]` when a record has none.
+
+Control characters in a tag value are replaced by printable escape sequences — `\n`, `\r`, `\t`,
+`\b`, `\f`, `\v`, and `\xNN` for anything else below `0x20` plus `DEL`. Tag values are supplied by
+you rather than by the gateway, so this stops a tag splitting a record across two syslog lines,
+hiding part of a record from a log viewer, or emitting an ANSI sequence to a terminal. The pumps
+that already emit `tags` encode records as JSON, whose encoder escapes the same characters, so this
+brings Syslog into line with them.
+
+Five things to be aware of before enabling it:
+
+- **Custom tags may contain sensitive data.** Alongside the identifiers the gateway attaches
+  automatically, `tags` carries any tags set on your API definitions or session objects. Those are
+  free-form and defined by you, so review them before enabling this option — whatever they hold is
+  exported to your logging system, which may be a different trust boundary to your gateway.
+- **Field order is alphabetical, not stable across versions.** Fields are rendered in sorted key
+  order, so `tags` appears in the middle of the line — between `response_code` and `timestamp` —
+  rather than at the end. Parse by key rather than by position.
+- **`tags` is unbounded, and the default `udp` transport sends one datagram per record.** RFC 3164
+  caps a syslog message at 1024 bytes, and some daemons and relays enforce that. For reference, a
+  representative record measures 537 bytes with `tags:[]`, 643 with 3 tags, 701 with 5 and 768 with
+  10 — so how much headroom you have depends on your own field and tag lengths. Note that the
+  empty case is not a realistic baseline: the gateway attaches `api-`, and usually `key-`, `org-`,
+  `pol-` and `dev-`, so an authenticated request typically starts at 3-5 tags — roughly 640-700
+  bytes — before you add any of your own. Because `tags` sorts before `timestamp` and
+  `user_agent`, those are the fields lost first if a message is truncated.
+  Records with `raw_request`/`raw_response` populated by detailed recording can exceed the limit
+  regardless of tags. Prefer `tcp` or `tls` transport for high-tag or detailed-recording
+  deployments.
+- **The gateway's own `key-` tag is unbounded cardinality, and you get it without adding
+  anything.** `key-<hashed key>` takes a distinct value for every API key in your deployment, and
+  it is attached automatically rather than configured. If you index this output downstream, that
+  is the field that will grow your index, not the tags you set yourself. Tyk's Splunk and SQL
+  aggregate pumps both offer an `ignore_tag_prefix_list` for exactly this; the Syslog pump has no
+  equivalent yet, so filter downstream if cardinality matters to you.
+- **The tag list is not unambiguously parseable.** Tags are rendered space-separated inside a
+  single pair of brackets, so a tag containing a space is indistinguishable from two tags, and one
+  containing `]` looks like the end of the list. An empty tag is indistinguishable from no tags at
+  all. This is a property of the pump's output format rather than of tags specifically — the same
+  applies to `user_agent`, `path` and every other free-text field — so avoid spaces and brackets in
+  tag values if you intend to parse them apart downstream.
 
 ## Stdout
 
@@ -1127,6 +1185,17 @@ _Supported in Tyk Pump v1.5.0+_
 If `table_sharding` is `false`, all the records are going to be stored in `tyk_analytics` table. Instead, if it's `true`, all the records of the day are going to be stored in `tyk_analytics_YYYYMMDD` table, where `YYYYMMDD` is going to change depending on the date.
 `batch_size` - Specifies the amount of records that are going to be written each batch. Type int. By default, it writes 1000 records max per batch.
 
+###### PostgreSQL connection pool
+
+These options are PostgreSQL only and are ignored for other `type` values. They are applied **per connection pool**, and Tyk Pump maintains one connection pool for each configured pump — so if both the `sql` and `sql_aggregate` pumps are configured there will be two connection pools, each limited to `max_open_connections` connections. The uptime pump, instantiated automatically unless `dont_purge_uptime_data` is `true`, maintains another. Size these values against the PostgreSQL `max_connections` setting.
+
+`postgres.max_open_connections` - Maximum number of open connections in this pump's pool. `0` (default) means unlimited.
+`postgres.max_idle_connections` - Maximum number of idle connections kept in this pump's pool. `0` (default) leaves Go's default of 2 in place. Set this alongside `max_open_connections`: raising only the open limit leaves the idle pool at 2, so a burst dials the extra connections and then discards all but two as it subsides. A value greater than `max_open_connections` is capped by Go, and a warning is logged.
+`postgres.connection_max_lifetime` - Maximum length of time a connection may be reused, as a Go duration string (e.g. `30m`). Empty (default) means connections are reused forever.
+`postgres.connection_max_idle_time` - Maximum length of time a connection may sit idle before being closed, as a Go duration string (e.g. `5m`). Empty (default) means idle connections are never closed for being idle.
+
+An invalid duration string, or a negative value in any of these four options, fails pump initialisation. If the uptime pump fails to initialise, uptime data is not written and the failure is logged.
+
 ###### JSON / Conf File
 
 ```
@@ -1135,7 +1204,13 @@ If `table_sharding` is `false`, all the records are going to be stored in `tyk_a
         "meta": {
             "type": "postgres",
             "connection_string": "host=localhost port=5432 user=admin dbname=postgres_test password=test",
-            "table_sharding": false
+            "table_sharding": false,
+            "postgres": {
+                "max_open_connections": 20,
+                "max_idle_connections": 5,
+                "connection_max_lifetime": "30m",
+                "connection_max_idle_time": "5m"
+            }
         }
     }
 ```
@@ -1147,6 +1222,10 @@ TYK_PMP_PUMPS_SQL_NAME=sql
 TYK_PMP_PUMPS_SQL_META_TYPE=postgres
 TYK_PMP_PUMPS_SQL_META_CONNECTIONSTRING="host=sql_host port=sql_port user=sql_usr dbname=dbname password=sql_pw"
 TYK_PMP_PUMPS_SQL_META_TABLESHARDING=false
+TYK_PMP_PUMPS_SQL_META_POSTGRES_MAXOPENCONNECTIONS=20
+TYK_PMP_PUMPS_SQL_META_POSTGRES_MAXIDLECONNECTIONS=5
+TYK_PMP_PUMPS_SQL_META_POSTGRES_CONNECTIONMAXLIFETIME=30m
+TYK_PMP_PUMPS_SQL_META_POSTGRES_CONNECTIONMAXIDLETIME=5m
 ```
 
 ## SQL Aggregate Pump
@@ -1162,6 +1241,17 @@ _Supported in Tyk Pump v1.5.0+_
 If `table_sharding` is `false`, all the records are going to be stored in `tyk_aggregated` table. Instead, if it's `true`, all the records of the day are going to be stored in `tyk_aggregated_YYYYMMDD` table, where `YYYYMMDD` is going to change depending on the date.
 `batch_size` - Specifies the amount of records that are going to be written each batch. Type int. By default, it writes 1000 records max per batch.
 
+###### PostgreSQL connection pool
+
+These options are PostgreSQL only and are ignored for other `type` values. They are applied **per connection pool**, and Tyk Pump maintains one connection pool for each configured pump — so if both the `sql` and `sql_aggregate` pumps are configured there will be two connection pools, each limited to `max_open_connections` connections. The uptime pump, instantiated automatically unless `dont_purge_uptime_data` is `true`, maintains another. Size these values against the PostgreSQL `max_connections` setting.
+
+`postgres.max_open_connections` - Maximum number of open connections in this pump's pool. `0` (default) means unlimited.
+`postgres.max_idle_connections` - Maximum number of idle connections kept in this pump's pool. `0` (default) leaves Go's default of 2 in place. Set this alongside `max_open_connections`: raising only the open limit leaves the idle pool at 2, so a burst dials the extra connections and then discards all but two as it subsides. A value greater than `max_open_connections` is capped by Go, and a warning is logged.
+`postgres.connection_max_lifetime` - Maximum length of time a connection may be reused, as a Go duration string (e.g. `30m`). Empty (default) means connections are reused forever.
+`postgres.connection_max_idle_time` - Maximum length of time a connection may sit idle before being closed, as a Go duration string (e.g. `5m`). Empty (default) means idle connections are never closed for being idle.
+
+An invalid duration string, or a negative value in any of these four options, fails pump initialisation. If the uptime pump fails to initialise, uptime data is not written and the failure is logged.
+
 ###### JSON / Conf File
 
 ```
@@ -1170,7 +1260,13 @@ If `table_sharding` is `false`, all the records are going to be stored in `tyk_a
         "meta": {
             "type": "postgres",
             "connection_string": "host=localhost port=5432 user=admin dbname=postgres_test password=test",
-            "table_sharding": false
+            "table_sharding": false,
+            "postgres": {
+                "max_open_connections": 20,
+                "max_idle_connections": 5,
+                "connection_max_lifetime": "30m",
+                "connection_max_idle_time": "5m"
+            }
         }
     }
 ```
@@ -1182,6 +1278,10 @@ TYK_PMP_PUMPS_SQLAGGREGATE_TYPE=sql_aggregate
 TYK_PMP_PUMPS_SQLAGGREGATE_META_TYPE=postgres
 TYK_PMP_PUMPS_SQLAGGREGATE_META_CONNECTIONSTRING=host=sql_host port=sql_port user=sql_usr dbname=dbname password=sql_pw
 TYK_PMP_PUMPS_SQLAGGREGATE_META_TABLESHARDING=true
+TYK_PMP_PUMPS_SQLAGGREGATE_META_POSTGRES_MAXOPENCONNECTIONS=20
+TYK_PMP_PUMPS_SQLAGGREGATE_META_POSTGRES_MAXIDLECONNECTIONS=5
+TYK_PMP_PUMPS_SQLAGGREGATE_META_POSTGRES_CONNECTIONMAXLIFETIME=30m
+TYK_PMP_PUMPS_SQLAGGREGATE_META_POSTGRES_CONNECTIONMAXIDLETIME=5m
 ```
 
 ## Timestream Config
@@ -1445,6 +1545,96 @@ TYK_PMP_PUMPS_KINESIs_META_STREAMNAME=my-stream
 TYK_PMP_PUMPS_KINESIS_META_REGION=eu-west-2
 TYK_PMP_PUMPS_KINESIS_META_BATCHSIZE=100
 TYK_PMP_PUMPS_KINESIS_META_KMSKEYID=your-kms-key-id
+```
+
+## HTTP Config
+
+The HTTP pump POSTs analytics records to any HTTP endpoint. Each request body is a JSON array of full analytics records, with the same field names as the [Tyk Analytics Schema](#tyk-analytics-schema) (`mcp_stats` and `graphql_stats` included), and `Content-Type: application/json`.
+
+Records are sent in batches. A batch is closed when it reaches `batch_size` records or when the next record would take the uncompressed body past `max_body_bytes`. A failed batch is dropped, and the remaining batches are still sent. The error reported for a purge summarises the failed batches (how many, how many records, and the first error) rather than repeating every response.
+
+A response with any 2xx status is a success. Network errors, timeouts, 5xx and 429 responses are retried up to `max_retries` times (3 by default) with exponential backoff. Any other 4xx (for example 400, 401 or 413) is permanent: the batch is dropped without a retry. Redirects are not followed, so the records and headers are never replayed to another location; a 3xx response is a permanent failure. Each request attempt is bounded by `request_timeout` (30 seconds by default), so an endpoint that never answers cannot block the other pumps. Set the base `timeout` option to also bound the time spent on one purge, including retries.
+
+Each HTTP pump has its own HTTP client, so several HTTP pumps with different TLS settings can run in the same Pump.
+
+#### Config Fields
+
+`url` - Endpoint the records are POSTed to. Must be `http` or `https`. Required. Put credentials in `headers`, not in the URL: the query string is never logged, but it is the wrong place for a secret.
+
+`headers` - Extra headers added to every request, for example an `Authorization` header. When set through the environment the format is `Name1:value1,Name2:value2`, so a value set that way cannot contain `,` or `:`.
+
+`batch_size` - Maximum number of records in one request. Default `500`.
+
+`max_body_bytes` - Maximum size in bytes of the uncompressed JSON body of one request. A single record larger than this is dropped. Default `10485760` (10 MiB).
+
+`gzip` - Compress request bodies with gzip and send `Content-Encoding: gzip`. Default `false`.
+
+`max_retries` - Maximum number of retries for network errors, timeouts, 5xx and 429 responses. Set it to `0` to disable retries. Default `3`.
+
+`request_timeout` - Timeout in seconds of a single request attempt, including reading the response. It applies even when the base `timeout` is not set. Default `30`.
+
+`mcp_only` - Only send records of MCP traffic, i.e. records whose `mcp_stats.is_mcp` is `true`. Default `false`.
+
+`ssl_insecure_skip_verify` - Skip verification of the server's certificate chain and host name. Default `false`.
+
+`ssl_ca_file` - Path to the PEM file with trusted CA certificates used to verify the server's certificate.
+
+`ssl_cert_file` - Path to the PEM file with the client certificate, for mutual TLS.
+
+`ssl_key_file` - Path to the PEM file with the client private key, for mutual TLS.
+
+`ssl_server_name` - Server name used in the TLS connection.
+
+`meta_env_prefix` - Prefix of the environment variables that override this configuration. Default `TYK_PMP_PUMPS_HTTP_META`.
+
+The [base pump configurations](#base-pump-configurations) (`filters`, `timeout`, `omit_detailed_recording`, `max_record_size`, `ignore_fields`, `raw_request_decoded` and `raw_response_decoded`) are applied before the records are sent.
+
+###### JSON / Conf File
+
+```json
+    "http": {
+      "type": "http",
+      "timeout": 30,
+      "omit_detailed_recording": true,
+      "meta": {
+        "url": "https://collector.example.com/ingest",
+        "headers": {
+          "Authorization": "Bearer <token>"
+        },
+        "batch_size": 500,
+        "max_body_bytes": 10485760,
+        "gzip": true,
+        "max_retries": 3,
+        "request_timeout": 30,
+        "mcp_only": false,
+        "ssl_insecure_skip_verify": false,
+        "ssl_ca_file": "",
+        "ssl_cert_file": "",
+        "ssl_key_file": "",
+        "ssl_server_name": ""
+      }
+    },
+```
+
+###### Env Variables
+
+```
+TYK_PMP_PUMPS_HTTP_TYPE=http
+TYK_PMP_PUMPS_HTTP_TIMEOUT=30
+TYK_PMP_PUMPS_HTTP_OMITDETAILEDRECORDING=true
+TYK_PMP_PUMPS_HTTP_META_URL=https://collector.example.com/ingest
+TYK_PMP_PUMPS_HTTP_META_HEADERS=Authorization:Bearer <token>
+TYK_PMP_PUMPS_HTTP_META_BATCHSIZE=500
+TYK_PMP_PUMPS_HTTP_META_MAXBODYBYTES=10485760
+TYK_PMP_PUMPS_HTTP_META_GZIP=true
+TYK_PMP_PUMPS_HTTP_META_MAXRETRIES=3
+TYK_PMP_PUMPS_HTTP_META_REQUESTTIMEOUT=30
+TYK_PMP_PUMPS_HTTP_META_MCPONLY=false
+TYK_PMP_PUMPS_HTTP_META_SSLINSECURESKIPVERIFY=false
+TYK_PMP_PUMPS_HTTP_META_SSLCAFILE=
+TYK_PMP_PUMPS_HTTP_META_SSLCERTFILE=
+TYK_PMP_PUMPS_HTTP_META_SSLKEYFILE=
+TYK_PMP_PUMPS_HTTP_META_SSLSERVERNAME=
 ```
 
 # Base Pump Configurations

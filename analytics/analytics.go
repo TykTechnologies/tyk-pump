@@ -123,10 +123,14 @@ type GraphQLStats struct {
 }
 
 type MCPStats struct {
-	IsMCP         bool   `json:"is_mcp"`
-	JSONRPCMethod string `json:"jsonrpc_method"`
-	PrimitiveType string `json:"primitive_type"`
-	PrimitiveName string `json:"primitive_name"`
+	JSONRPCErrorCode         int64  `json:"jsonrpc_error_code"`
+	IsMCP                    bool   `json:"is_mcp"`
+	JSONRPCMethod            string `json:"jsonrpc_method"`
+	PrimitiveType            string `json:"primitive_type"`
+	PrimitiveName            string `json:"primitive_name"`
+	EffectiveProtocolVersion string `json:"effective_protocol_version"`
+	DeclaredProtocolVersion  string `json:"declared_protocol_version"`
+	ProtocolVersionSource    string `json:"protocol_version_source"`
 }
 
 type GraphError struct {
@@ -256,12 +260,20 @@ func (g *GeoData) GetLineValues() []string {
 }
 
 func (a *AnalyticsRecord) GetLineValues() []string {
+	// time.Month.String() returns "%!Month(n)" for values outside
+	// January..December. Month is zero when "month" is in ignore_fields, so
+	// write a blank cell instead of the fmt artifact (TT-10871).
+	month := ""
+	if a.Month >= time.January && a.Month <= time.December {
+		month = a.Month.String()
+	}
+
 	fields := []string{}
 	fields = append(fields, a.Method, a.Host, a.Path, a.RawPath)
 	fields = append(fields, strconv.FormatUint(uint64(a.ContentLength), 10))
 	fields = append(fields, a.UserAgent)
 	fields = append(fields, strconv.FormatUint(uint64(a.Day), 10))
-	fields = append(fields, a.Month.String())
+	fields = append(fields, month)
 	fields = append(fields, strconv.FormatUint(uint64(a.Year), 10))
 	fields = append(fields, strconv.FormatUint(uint64(a.Hour), 10))
 	fields = append(fields, strconv.FormatUint(uint64(a.ResponseCode), 10))
