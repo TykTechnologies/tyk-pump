@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/TykTechnologies/tyk-pump/analytics"
@@ -79,6 +80,9 @@ type PrometheusMetric struct {
 	// "org_id", "oauth_id","request_time", "ip_address", "alias",
 	// "mcp_method", "mcp_primitive_type", "mcp_primitive_name"]`.
 	// MCP labels are only populated for MCP records; non-MCP records produce empty strings.
+	// A label of the form `tag_<name>` resolves to the value of the first entry in the record's
+	// `Tags` with prefix `<name>-`, or an empty string if none matches. `<name>` cannot be one of
+	// the reserved names (`key`, `org`, `api`, `pol`, `dev`, `trace_id`, `trace`, `trace-id`).
 	Labels []string `json:"labels" mapstructure:"labels"`
 
 	// MCPOnly marks a metric as MCP-specific: it is only processed for records where IsMCPRecord() is true.
@@ -113,11 +117,36 @@ const (
 
 	// metricTykLatency is the name of the built-in latency histogram for REST/GraphQL.
 	metricTykLatency = "tyk_latency"
+
+	// tagLabelPrefix marks a custom metric label as resolved from analytics.AnalyticsRecord.Tags
+	// rather than from the static GetLabelsValues mapping.
+	tagLabelPrefix = "tag_"
 )
 
 var (
 	prometheusPrefix     = "prometheus-pump"
 	prometheusDefaultENV = PUMPS_ENV_PREFIX + "_PROMETHEUS" + PUMPS_ENV_META_PREFIX
+
+	// reservedTagNames can carry a form of the API key or other Tyk-internal bookkeeping data
+	// and must never be exposed as a tag_<name> Prometheus label. Must stay in sync with the
+	// tag-prefix conventions in gateway/analytics.go and gateway/handler_success.go — a
+	// reserved name here is only effective if it matches the real "<prefix>-" tag prefix those
+	// files write (e.g. handler_success.go's traceTagPrefix is "trace-id-", not "trace_id-").
+	reservedTagNames = map[string]struct{}{
+		"key":      {},
+		"org":      {},
+		"api":      {},
+		"pol":      {},
+		"dev":      {},
+		"trace_id": {},
+		"trace":    {},
+		// Not a valid label name under client_golang v1.16; reserved so a client that accepts
+		// UTF-8 label names cannot expose the "trace-id-" tag.
+		"trace-id": {},
+	}
+
+	// validLabelName is the Prometheus label name syntax.
+	validLabelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 )
 
 var buckets = []float64{1, 2, 5, 7, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 30000, 60000}
@@ -363,6 +392,24 @@ func (p *PrometheusPump) WriteData(ctx context.Context, data []interface{}) erro
 // InitVec inits the prometheus metric based on the metric_type. It only can create counter and histogram,
 // if the metric_type is anything else it returns an error
 func (pm *PrometheusMetric) InitVec() error {
+	for _, label := range pm.Labels {
+		name, isTagLabel := strings.CutPrefix(label, tagLabelPrefix)
+		if !isTagLabel {
+			continue
+		}
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return errors.New("empty tag name:" + label)
+		}
+		if _, reserved := reservedTagNames[name]; reserved {
+			return errors.New("reserved tag name:" + name)
+		}
+		// Checked here so an invalid name is a logged skip rather than a MustRegister panic.
+		if !validLabelName.MatchString(label) {
+			return errors.New("invalid tag label name:" + label)
+		}
+	}
+
 	switch pm.MetricType {
 	case counterType:
 		pm.counterVec = prometheus.NewCounterVec(
@@ -454,9 +501,25 @@ func (pm *PrometheusMetric) GetLabelsValues(decoded analytics.AnalyticsRecord) [
 	for _, label := range pm.Labels {
 		if val, ok := mapping[label]; ok {
 			values = append(values, fmt.Sprint(val))
+			continue
+		}
+		if name, isTagLabel := strings.CutPrefix(label, tagLabelPrefix); isTagLabel {
+			values = append(values, tagValue(decoded.Tags, strings.TrimSpace(name)))
 		}
 	}
 	return values
+}
+
+// tagValue returns the suffix of the first entry in tags with prefix "<name>-", or "" if none matches.
+// Invalid UTF-8 is replaced, because WithLabelValues panics on a label value that isn't valid UTF-8.
+func tagValue(tags []string, name string) string {
+	prefix := name + "-"
+	for _, tag := range tags {
+		if suffix, ok := strings.CutPrefix(tag, prefix); ok {
+			return strings.ToValidUTF8(suffix, "�")
+		}
+	}
+	return ""
 }
 
 func (pm *PrometheusMetric) obfuscateAPIKey(apiKey string) string {
