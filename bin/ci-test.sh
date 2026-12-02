@@ -37,7 +37,27 @@ fi
 
 echo "goimports check is ok!"
 
-for pkg in $(go list github.com/TykTechnologies/tyk-pump/...);
+PKGS=$(go list github.com/TykTechnologies/tyk-pump/...)
+# pumps runs without the race detector (see the loop below).
+NORACE_PKGS=$(echo "${PKGS}" | grep 'pumps$' || true)
+RACE_PKGS=$(echo "${PKGS}" | grep -v 'pumps$' || true)
+
+# Compile every test binary with all CPUs before the serial loop below,
+# without running any test (-exec=true runs /bin/true instead of the binary).
+# The loop then finds compiled packages in the build cache and only links.
+# Each call must use the same build flags as its pass in the loop (-race,
+# -tags, GOEXPERIMENT, and -cover, which --coverprofile implies), or the cache
+# misses. A failure only warns; the loop reports it per package.
+compile() {
+    go test -exec=true -count=1 "$@" > /dev/null || echo "::warning::test compile pre-pass failed; the test run reports the errors"
+}
+echo "Compiling test binaries..."
+compile -race -cover ${RACE_PKGS}
+compile -cover ${NORACE_PKGS}
+GOEXPERIMENT=boringcrypto compile -tags=boringcrypto -race -cover ${RACE_PKGS}
+GOEXPERIMENT=boringcrypto compile -tags=boringcrypto -cover ${NORACE_PKGS}
+
+for pkg in ${PKGS};
 do
     race="-race"
     echo "Testing... $pkg"
@@ -50,13 +70,13 @@ do
             echo "Running tests with MONGO_DRIVER=$mongo_driver"
             export MONGO_DRIVER=$mongo_driver
             coveragefile=`echo "$pkg" | awk -F/ '{print $NF}'`
-            show go test -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}.cov -v ${pkg}
+            show go test -count=1 -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}.cov -v ${pkg}
         done
     else
         coveragefile=`echo "$pkg" | awk -F/ '{print $NF}'`
-        show go test -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}.cov -v ${pkg}
+        show go test -count=1 -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}.cov -v ${pkg}
     fi
     echo "Running tests with GOEXPERIMENT=boringcrypto"
     # Set per command, so the next package's normal pass runs without it.
-    show GOEXPERIMENT=boringcrypto go test -tags=boringcrypto -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}-boringcrypto.cov -v ${pkg}
+    show GOEXPERIMENT=boringcrypto go test -count=1 -tags=boringcrypto -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}-boringcrypto.cov -v ${pkg}
 done
