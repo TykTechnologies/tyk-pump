@@ -57,6 +57,6 @@ do
         show go test -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}.cov -v ${pkg}
     fi
     echo "Running tests with GOEXPERIMENT=boringcrypto"
-    export GOEXPERIMENT=boringcrypto
-    show go test -tags=boringcrypto -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}.cov -v ${pkg}
+    # Set per command, so the next package's normal pass runs without it.
+    show GOEXPERIMENT=boringcrypto go test -tags=boringcrypto -timeout ${TEST_TIMEOUT} ${race} --coverprofile=${coveragefile}-boringcrypto.cov -v ${pkg}
 done
