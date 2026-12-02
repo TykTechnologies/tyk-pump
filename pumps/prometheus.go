@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/TykTechnologies/tyk-pump/analytics"
@@ -143,6 +144,9 @@ var (
 		// UTF-8 label names cannot expose the "trace-id-" tag.
 		"trace-id": {},
 	}
+
+	// validLabelName is the Prometheus label name syntax.
+	validLabelName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
 )
 
 var buckets = []float64{1, 2, 5, 7, 10, 15, 20, 25, 30, 40, 50, 60, 70, 80, 90, 100, 200, 300, 400, 500, 1000, 2000, 5000, 10000, 30000, 60000}
@@ -394,8 +398,15 @@ func (pm *PrometheusMetric) InitVec() error {
 			continue
 		}
 		name = strings.TrimSpace(name)
+		if name == "" {
+			return errors.New("empty tag name:" + label)
+		}
 		if _, reserved := reservedTagNames[name]; reserved {
 			return errors.New("reserved tag name:" + name)
+		}
+		// Checked here so an invalid name is a logged skip rather than a MustRegister panic.
+		if !validLabelName.MatchString(label) {
+			return errors.New("invalid tag label name:" + label)
 		}
 	}
 
@@ -500,11 +511,12 @@ func (pm *PrometheusMetric) GetLabelsValues(decoded analytics.AnalyticsRecord) [
 }
 
 // tagValue returns the suffix of the first entry in tags with prefix "<name>-", or "" if none matches.
+// Invalid UTF-8 is replaced, because WithLabelValues panics on a label value that isn't valid UTF-8.
 func tagValue(tags []string, name string) string {
 	prefix := name + "-"
 	for _, tag := range tags {
 		if suffix, ok := strings.CutPrefix(tag, prefix); ok {
-			return suffix
+			return strings.ToValidUTF8(suffix, "�")
 		}
 	}
 	return ""

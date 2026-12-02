@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/TykTechnologies/tyk-pump/analytics"
 	"github.com/prometheus/client_golang/prometheus"
@@ -158,6 +159,26 @@ func TestPrometheusInitVec(t *testing.T) {
 			expectedErr: errors.New("reserved tag name:key"),
 			isEnabled:   false,
 		},
+		{
+			testName: "Tag label that is not a valid Prometheus label name",
+			customMetric: PrometheusMetric{
+				Name:       "testInvalidTagLabelMetric",
+				MetricType: counterType,
+				Labels:     []string{"tag_x-customer-id"},
+			},
+			expectedErr: errors.New("invalid tag label name:tag_x-customer-id"),
+			isEnabled:   false,
+		},
+		{
+			testName: "Empty tag name",
+			customMetric: PrometheusMetric{
+				Name:       "testEmptyTagMetric",
+				MetricType: counterType,
+				Labels:     []string{"tag_"},
+			},
+			expectedErr: errors.New("empty tag name:tag_"),
+			isEnabled:   false,
+		},
 	}
 
 	for _, tc := range tcs {
@@ -265,6 +286,22 @@ func TestPrometheusInitCustomMetrics(t *testing.T) {
 					Name:       "test",
 					MetricType: counterType,
 					Labels:     []string{"api_name", "tag_key"},
+				},
+				{
+					Name:       "other_test",
+					MetricType: counterType,
+					Labels:     []string{"api_name", "api_key"},
+				},
+			},
+			expectedAllMetricsLen: 1,
+		},
+		{
+			testName: "one with invalid tag label name",
+			metrics: []PrometheusMetric{
+				{
+					Name:       "test",
+					MetricType: counterType,
+					Labels:     []string{"api_name", "tag_x-customer-id"},
 				},
 				{
 					Name:       "other_test",
@@ -1112,6 +1149,35 @@ func TestPrometheusGetLabelsValues_TagLabels(t *testing.T) {
 		assert.Equal(t, []string{"value"}, got)
 	})
 
+	t.Run("invalid UTF-8 tag value is replaced and does not panic", func(t *testing.T) {
+		record := analytics.AnalyticsRecord{Tags: []string{"customer-\xff\xfe"}}
+
+		counter := PrometheusMetric{
+			Name:       "test_tag_labels_invalid_utf8_counter",
+			MetricType: counterType,
+			Labels:     []string{"tag_customer"},
+		}
+		require.NoError(t, counter.InitVec())
+		defer prometheus.Unregister(counter.counterVec)
+
+		values := counter.GetLabelsValues(record)
+		require.Len(t, values, 1)
+		assert.True(t, utf8.ValidString(values[0]))
+		assert.NotPanics(t, func() { counter.counterVec.WithLabelValues(values...).Inc() })
+
+		histogram := PrometheusMetric{
+			Name:       "test_tag_labels_invalid_utf8_histogram",
+			MetricType: histogramType,
+			Labels:     []string{"tag_customer"},
+		}
+		require.NoError(t, histogram.InitVec())
+		defer prometheus.Unregister(histogram.histogramVec)
+
+		assert.NotPanics(t, func() {
+			assert.NoError(t, histogram.Observe(10, histogram.GetLabelsValues(record)...))
+		})
+	})
+
 	for _, obfuscate := range []bool{false, true} {
 		t.Run(fmt.Sprintf("reserved-name protection: tag_ never aliases decoded.APIKey via the 8 reserved names (ObfuscateAPIKeys=%v)", obfuscate), func(t *testing.T) {
 			// This proves only that reservedTagNames' 8 fixed entries keep tag_ resolution away
@@ -1145,7 +1211,7 @@ func TestPrometheusGetLabelsValues_TagLabels(t *testing.T) {
 	}
 
 	t.Run("resolves against an operator-configured header-derived tag, including a sensitive one", func(t *testing.T) {
-		// reservedTagNames only knows about Tyk's own 7 internal bookkeeping prefixes. If an
+		// reservedTagNames only knows about Tyk's own 8 internal bookkeeping prefixes. If an
 		// operator configures the Gateway to tag a request header (e.g. "authorization-<value>")
 		// and then adds a matching tag_<name> label, the label exposes that header's raw value
 		// verbatim — by design, and unrelated to the reserved-name check. Operators must not
