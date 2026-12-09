@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   TYK_PMP_ANALYTICSSTORAGETYPE: redis
   TYK_PMP_ANALYTICSSTORAGECONFIG_TYPE: redis
@@ -72,26 +76,41 @@ jobs:
           fetch-depth: 2
 
       - name: Setup Golang
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: ${{ matrix.go }}
+          go-version-file: go.mod
+          cache: false
 
-      - name: Install Dependencies and basic hygiene test
-        id: hygiene
+      # Pull requests only restore the Go caches and pushes to master save
+      # them, so per-PR entries don't fill the 10 GB repo cache and evict
+      # master's. Go refreshes the mtime of build cache entries it uses (when
+      # older than an hour), so entries older than the marker are unused and
+      # are trimmed before saving.
+      - name: Resolve Go cache paths
+        id: go-env
         run: |
-          go install golang.org/x/tools/cmd/goimports@v0.33.0
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          touch -d '1 hour ago' "$RUNNER_TEMP/go-cache-restored"
+
+      - name: Restore Go module cache
+        id: go-mod
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.buildcache }}
+          key: go-build-test-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ github.sha }}
+          restore-keys: go-build-test-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-
 
       - name: Fetch base branch
         if: ${{ github.event_name == 'pull_request' }}
         run: git fetch origin ${{ github.base_ref }}
-
-      - name: Cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/go/pkg/mod
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
 
       - name: Run Pump Tests
         id: ci-tests
@@ -103,6 +122,25 @@ jobs:
           result_code=${PIPESTATUS[0]}
           echo "log=$(sed -ze 's/%/%25/g;s/\n/%0A/g' test.log)" >> $GITHUB_OUTPUT
           exit $result_code
+
+      - name: Trim Go build cache
+        if: ${{ !cancelled() && steps.ci-tests.conclusion != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        run: find "$(go env GOCACHE)" -type f ! -newer "$RUNNER_TEMP/go-cache-restored" -delete
+
+      - name: Save Go build cache
+        if: ${{ !cancelled() && steps.ci-tests.conclusion != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.buildcache }}
+          key: go-build-test-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ github.sha }}
+
+      # The only job that saves the module cache; the Linter workflow restores it.
+      - name: Save Go module cache
+        if: ${{ !cancelled() && steps.ci-tests.conclusion != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/master' && steps.go-mod.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
 
   aggregator-ci-test:
     name: Unit Tests & Linting

@@ -43,18 +43,41 @@ jobs:
         ports:
           - 27017:27017
     steps:
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0 # zizmor: ignore[cache-poisoning] test/lint job; the cache was already on before this PR
-        with:
-          go-version: ${{ matrix.go }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0 # zizmor: ignore[cache-poisoning] test/lint job; the cache was already on before this PR
+      - name: Setup Golang
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          path: ~/go/pkg/mod
-          key: ${{ runner.os }}-go-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            ${{ runner.os }}-go-
+          go-version-file: go.mod
+          cache: false
+
+      # Pull requests only restore the Go caches and pushes to master save
+      # them, so per-PR entries don't fill the 10 GB repo cache and evict
+      # master's. Go refreshes the mtime of build cache entries it uses (when
+      # older than an hour), so entries older than the marker are unused and
+      # are trimmed before saving.
+      - name: Resolve Go cache paths
+        id: go-env
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          touch -d '1 hour ago' "$RUNNER_TEMP/go-cache-restored"
+
+      # The CI tests workflow saves the module cache.
+      - name: Restore Go module cache
+        id: go-mod
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.buildcache }}
+          key: go-build-gotest-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ github.sha }}
+          restore-keys: go-build-gotest-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-
 
       - name: Go Test
         id: test
@@ -62,6 +85,14 @@ jobs:
           PKGS="$(go list ./...)"
           OPTS="-count=1 -failfast -v"
           GOTESTSUM="go run gotest.tools/gotestsum@v1.13.0"
+
+          # Compile every test binary with all CPUs before the serial loop,
+          # without running any test (-exec=true runs /bin/true instead of the
+          # binary). The loop then finds compiled packages in the build cache
+          # and only links. Build flags must match the loop's (-coverprofile
+          # implies -cover), or the cache misses. A failure only warns; the
+          # loop reports it per package.
+          go test -exec=true -count=1 -cover ${PKGS} > /dev/null || echo "::warning::test compile pre-pass failed; the test run reports the errors"
 
           for pkg in ${PKGS}; do
               tags=""
@@ -75,6 +106,17 @@ jobs:
 
               ${GOTESTSUM} --junitfile ${coveragefile}.xml --raw-command go test ${OPTS} --json -timeout 15m -coverprofile=${coveragefile}.cov ${pkg} ${tags}
           done
+
+      - name: Trim Go build cache
+        if: ${{ !cancelled() && steps.test.conclusion != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        run: find "$(go env GOCACHE)" -type f ! -newer "$RUNNER_TEMP/go-cache-restored" -delete
+
+      - name: Save Go build cache
+        if: ${{ !cancelled() && steps.test.conclusion != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.buildcache }}
+          key: go-build-gotest-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ github.sha }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -94,14 +136,48 @@ jobs:
           reporter: java-junit
   golangci:
     runs-on: ubuntu-latest
-    needs: gotest
-    if: ${{ always() }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Setup Golang
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # Pull requests only restore the Go caches and pushes to master save
+      # them, so per-PR entries don't fill the 10 GB repo cache and evict
+      # master's. Go refreshes the mtime of build cache entries it uses (when
+      # older than an hour), so entries older than the marker are unused and
+      # are trimmed before saving.
+      - name: Resolve Go cache paths
+        id: go-env
+        run: |
+          echo "modcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "buildcache=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          touch -d '1 hour ago' "$RUNNER_TEMP/go-cache-restored"
+
+      # The CI tests workflow saves the module cache.
+      - name: Restore Go module cache
+        id: go-mod
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.modcache }}
+          key: go-mod-${{ runner.os }}-${{ hashFiles('go.sum') }}
+
+      - name: Restore Go build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.buildcache }}
+          key: go-build-lint-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ github.sha }}
+          restore-keys: go-build-lint-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-
+
       - name: golangci-lint
+        id: golangci
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         timeout-minutes: 20
         with:
@@ -111,7 +187,19 @@ jobs:
           # Generates: text to stdout + checkstyle JSON for SonarQube
           args: --issues-exit-code=0 -v ./...
           skip-cache: false
-          skip-save-cache: false
+          skip-save-cache: ${{ github.event_name == 'pull_request' }}
+
+      - name: Trim Go build cache
+        if: ${{ !cancelled() && steps.golangci.conclusion != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        run: find "$(go env GOCACHE)" -type f ! -newer "$RUNNER_TEMP/go-cache-restored" -delete
+
+      - name: Save Go build cache
+        if: ${{ !cancelled() && steps.golangci.conclusion != 'skipped' && github.event_name == 'push' && github.ref == 'refs/heads/master' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ${{ steps.go-env.outputs.buildcache }}
+          key: go-build-lint-${{ runner.os }}-go${{ steps.setup-go.outputs.go-version }}-${{ github.sha }}
+
       - name: Upload golangci-lint report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
