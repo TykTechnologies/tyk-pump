@@ -44,6 +44,8 @@ github.com/TykTechnologies/murmur3 v0.0.0-20230310161213-aad17efd5632 h1:T5NWziF
 github.com/TykTechnologies/murmur3 v0.0.0-20230310161213-aad17efd5632/go.mod h1:UsPYgOFBpNzDXLEti7MKOwHLpVSqdzuNGkVFPspQmnQ=
 github.com/TykTechnologies/storage v1.5.0 h1:W4ezPleAj/toq4DFT3nb7P4V92AIpE9TcMzh6hZnqx8=
 github.com/TykTechnologies/storage v1.5.0/go.mod h1:swwt7vWgv6dDG9yvNXn7kf6r/QUWzOQc9XUXnXHeOg0=
+github.com/TykTechnologies/storage v1.8.1-0.20261214215300-3271fce89d0b h1:S124oc+enT59LIRumTrVq0kEwbYT/1dYrqAMMcktdR8=
+github.com/TykTechnologies/storage v1.8.1-0.20261214215300-3271fce89d0b/go.mod h1:CCeeZDN1wXkd/ofM4YmCE991HGzfax7lzF+qbyqxwtg=
 github.com/alecthomas/template v0.0.0-20160405071501-a0175ee3bccc/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
 github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751 h1:JYp7IbQjafoB+tBA3gMyHYHrpOtNuDiK/uB5uXxq5wM=
 github.com/alecthomas/template v0.0.0-20190718012654-fb15b899a751/go.mod h1:LOuyumcjzFXgccqObfd/Ljyb9UuFJ6TxHnclSeseNhc=
