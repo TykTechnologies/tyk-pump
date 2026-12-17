@@ -281,6 +281,28 @@ func (c *SQLPump) Init(conf interface{}) error {
 	return nil
 }
 
+// sqlWriteFailures counts the records of the batches that failed to insert, so a pump can
+// report them instead of logging them as purged.
+type sqlWriteFailures struct {
+	first   error
+	records int
+}
+
+func (f *sqlWriteFailures) add(records int, err error) {
+	f.records += records
+	if f.first == nil {
+		f.first = err
+	}
+}
+
+// err returns nil when every batch was written.
+func (f *sqlWriteFailures) err(total int) error {
+	if f.first == nil {
+		return nil
+	}
+	return fmt.Errorf("failed to write %d of %d records: %w", f.records, total, f.first)
+}
+
 func (c *SQLPump) WriteData(ctx context.Context, data []interface{}) error {
 	c.log.Debug("Attempting to write ", len(data), " records...")
 
@@ -300,6 +322,7 @@ func (c *SQLPump) WriteData(ctx context.Context, data []interface{}) error {
 		return nil
 	}
 
+	var failures sqlWriteFailures
 	startIndex := 0
 	endIndex := dataLen
 	// We iterate dataLen +1 times since we're writing the data after the date change on sharding_table:true
@@ -340,11 +363,16 @@ func (c *SQLPump) WriteData(ctx context.Context, data []interface{}) error {
 			tx := c.db.WithContext(ctx).Create(recs[i:ends])
 			if tx.Error != nil {
 				c.log.Error(tx.Error)
+				failures.add(ends-i, tx.Error)
 			}
 		}
 
 		startIndex = i // next day start index, necessary for sharded case
 
+	}
+
+	if err := failures.err(dataLen); err != nil {
+		return err
 	}
 
 	c.log.Info("Purged ", dataLen, " records...")

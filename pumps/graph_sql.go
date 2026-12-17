@@ -121,6 +121,7 @@ func (g *GraphSQLPump) WriteData(ctx context.Context, data []interface{}) error 
 		g.log.Debug("no graphql records")
 		return nil
 	}
+	var failures sqlWriteFailures
 	for i := 0; i <= dataLen; i++ {
 		if g.Conf.TableSharding {
 			recDate := graphRecords[startIndex].AnalyticsRecord.TimeStamp.Format("20060102")
@@ -162,10 +163,15 @@ func (g *GraphSQLPump) WriteData(ctx context.Context, data []interface{}) error 
 			tx := g.db.WithContext(ctx).Create(recs[ri:ends])
 			if tx.Error != nil {
 				g.log.Error(tx.Error)
+				failures.add(ends-ri, tx.Error)
 			}
 		}
 
 		startIndex = i // next day start index, necessary for sharded case
+	}
+
+	if err := failures.err(dataLen); err != nil {
+		return err
 	}
 
 	g.log.Info("Purged ", dataLen, " records...")
