@@ -210,11 +210,10 @@ type TykPumpConfiguration struct {
 	LogFormat logger.Format `json:"log_format"`
 	// TYKCONFIGHEADERSTART
 	// HEADER Health Check
-	// From v2.9.4, we have introduced a `/health` endpoint to confirm the Pump is running. You
-	// need to configure the following settings. This returns a HTTP 200 OK response if the Pump is
-	// running.
+	// The health check endpoint is a liveness probe. It returns a HTTP 200 OK response if Pump is running.
+	// You can configure both the endpoint name and the port.
 	// TYKCONFIGHEADEREND
-	// The default is "hello".
+	// The name of the liveness endpoint (default: "health").
 	HealthCheckEndpointName string `json:"health_check_endpoint_name"`
 
 	// Controls the frequency at which Tyk Pump should perform regular collection and purge
@@ -223,7 +222,7 @@ type TykPumpConfiguration struct {
 	// persistent storage or external APM) to complete to avoid data loss, but short enough to optimise
 	// your temporal storage size.
 	PurgeDelay int `json:"purge_delay"`
-	// The default port is 8083.
+	// The port of the liveness endpoint (default: 8083).
 	HealthCheckEndpointPort int `json:"health_check_endpoint_port"`
 	// Defines maximum size (in bytes) for Raw Request and Raw Response logs, this value defaults
 	// to 0. If it is not set then tyk-pump will not trim any data and will store the full
