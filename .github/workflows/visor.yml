@@ -17,7 +17,7 @@ jobs:
   visor:
     runs-on: ubuntu-latest
     steps:
-      - uses: probelabs/visor/prepare@732b86e5c2d1fe9648aaf8f034853602b65eeadf # action-v0.1.202.4
+      - uses: probelabs/visor/prepare@ccf880d09fdef5bd5f20d43265bede9bca6ce1aa # action-v0.1.202.5
         id: review
         with:
           provider: ${{ vars.VISOR_PROVIDER || 'tyk-bedrock' }}
@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - uses: probelabs/visor@732b86e5c2d1fe9648aaf8f034853602b65eeadf # action-v0.1.202.4
+      - uses: probelabs/visor@ccf880d09fdef5bd5f20d43265bede9bca6ce1aa # action-v0.1.202.5
         if: steps.review.outputs.allowed == 'true'
         timeout-minutes: 30
         with:
@@ -51,6 +51,7 @@ jobs:
           VISOR_GOOGLE_API_URL: ${{ vars.VISOR_PROVIDER == 'google' && (vars.VISOR_GOOGLE_API_URL || secrets.GOOGLE_API_URL) || '' }}
           VISOR_OPENAI_API_URL: ${{ vars.VISOR_PROVIDER == 'openai' && vars.VISOR_OPENAI_API_URL || '' }}
           VISOR_REVIEW_THINKING_EFFORT: ${{ vars.VISOR_PROVIDER == 'openai' && vars.VISOR_OPENAI_REASONING_EFFORT || '' }}
+          VISOR_REVIEW_SERVICE_TIER: ${{ vars.VISOR_PROVIDER == 'openai' && vars.VISOR_OPENAI_SERVICE_TIER || '' }}
           AWS_REGION: ${{ vars.VISOR_AWS_REGION || 'us-west-2' }}
           PROBE_MAX_OUTPUT_TOKENS: ${{ vars.VISOR_TOOL_OUTPUT_TOKENS }}
           MAX_RESPONSE_TOKENS: ${{ vars.VISOR_MAX_RESPONSE_TOKENS }}
