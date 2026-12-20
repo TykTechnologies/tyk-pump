@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"os"
 	"os/signal"
 	"strings"
@@ -278,6 +279,22 @@ func initialiseUptimePump() {
 }
 
 func StartPurgeLoop(wg *sync.WaitGroup, ctx context.Context, secInterval int, chunkSize int64, expire time.Duration, omitDetails bool) {
+	defer wg.Done()
+	var pending *pendingAnalyticsQueues
+	if store, ok := AnalyticsStore.(analyticsExpiryRefresher); ok && chunkSize > 0 && expire > 0 {
+		pending = &pendingAnalyticsQueues{keys: make(map[string]struct{})}
+		refreshCtx, stopRefresh := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			pending.refreshExpiry(refreshCtx, store, expire)
+		}()
+		defer func() {
+			stopRefresh()
+			<-done
+		}()
+	}
+
 	for range time.Tick(time.Duration(secInterval) * time.Second) {
 
 		job := instrument.NewJob("PumpRecordsPurge")
@@ -299,6 +316,9 @@ func StartPurgeLoop(wg *sync.WaitGroup, ctx context.Context, secInterval int, ch
 					log.WithFields(logrus.Fields{
 						"prefix": mainPrefix,
 					}).Error("Error on Purge Loop. Is Temporal Storage down?: " + err.Error())
+				} else if pending != nil {
+					// A full chunk can leave records behind while this batch is written.
+					pending.set(analyticsKeyName, int64(len(AnalyticsValues)) == chunkSize)
 				}
 				if len(AnalyticsValues) > 0 {
 					PreprocessAnalyticsValues(AnalyticsValues, serializerMethod, analyticsKeyName, omitDetails, job, startTime, secInterval)
@@ -319,8 +339,55 @@ func StartPurgeLoop(wg *sync.WaitGroup, ctx context.Context, secInterval int, ch
 			UptimePump.WriteUptimeData(UptimeValues)
 		}
 
-		if checkShutdown(ctx, wg) {
+		if checkShutdown(ctx) {
 			return
+		}
+	}
+}
+
+type pendingAnalyticsQueues struct {
+	mu   sync.Mutex
+	keys map[string]struct{}
+}
+
+type analyticsExpiryRefresher interface {
+	RefreshAnalyticsExpiry(context.Context, string, time.Duration) error
+}
+
+func (p *pendingAnalyticsQueues) set(key string, pending bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if pending {
+		p.keys[key] = struct{}{}
+	} else {
+		delete(p.keys, key)
+	}
+}
+
+func (p *pendingAnalyticsQueues) refreshExpiry(ctx context.Context, store analyticsExpiryRefresher, expire time.Duration) {
+	interval := max(expire/2, time.Nanosecond)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			p.mu.Lock()
+			keys := maps.Clone(p.keys)
+			p.mu.Unlock()
+
+			refreshCtx, cancel := context.WithTimeout(ctx, interval)
+			for key := range keys {
+				if refreshCtx.Err() != nil {
+					break
+				}
+				if err := store.RefreshAnalyticsExpiry(refreshCtx, key, expire); err != nil {
+					log.WithError(err).WithField("analytic_key", key).Warn("Could not refresh queued analytics expiry")
+				}
+			}
+			cancel()
 		}
 	}
 }
@@ -349,7 +416,7 @@ func PreprocessAnalyticsValues(AnalyticsValues []interface{}, serializerMethod s
 	writeToPumps(keys, job, startTime, int(secInterval))
 }
 
-func checkShutdown(ctx context.Context, wg *sync.WaitGroup) bool {
+func checkShutdown(ctx context.Context) bool {
 	shutdown := false
 	select {
 	case <-ctx.Done():
@@ -367,7 +434,6 @@ func checkShutdown(ctx context.Context, wg *sync.WaitGroup) bool {
 				}).Info(pmp.GetName() + " gracefully stopped.")
 			}
 		}
-		wg.Done()
 		shutdown = true
 	default:
 	}

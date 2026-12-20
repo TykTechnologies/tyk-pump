@@ -310,6 +310,11 @@ func (r *TemporalStorageHandler) GetAndDeleteSet(keyName string, chunkSize int64
 	return intResult, nil
 }
 
+// RefreshAnalyticsExpiry renews the TTL of a queue that may still contain records.
+func (r *TemporalStorageHandler) RefreshAnalyticsExpiry(ctx context.Context, keyName string, expire time.Duration) error {
+	return r.kv.Expire(ctx, r.fixKey(keyName), expire)
+}
+
 // SetKey will create (or update) a key value in the store
 func (r *TemporalStorageHandler) SetKey(keyName, session string, timeout int64) error {
 	log.Debug("[STORE] SET Raw key is: ", keyName)

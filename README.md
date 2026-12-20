@@ -173,7 +173,7 @@ This is the Tyk Pump's primary database which it scrapes Tyk Gateway analytics f
 
 `purge_chunk` - The maximum number of records to pull from Redis at a time. If it's unset or 0, all the analytics records in Redis are pulled. If it's setted, `storage_expiration_time` is used to reset the analytics record TTL.
 
-`storage_expiration_time` - The number of seconds for the analytics records TTL. It only works if `purge_chunk` is enabled. Defaults to 60 seconds.
+`storage_expiration_time` - The number of seconds for the analytics records TTL. It only works if `purge_chunk` is enabled. Defaults to 60 seconds. While Pump is draining a queue, it refreshes the TTL so records waiting behind a slow pump can survive until the next read.
 
 ### Logs
 

@@ -16,8 +16,11 @@ import (
 	"github.com/TykTechnologies/storage/kv/resolver"
 	"github.com/TykTechnologies/tyk-pump/analytics"
 	"github.com/TykTechnologies/tyk-pump/pumps"
+	"github.com/TykTechnologies/tyk-pump/serializer"
+	"github.com/TykTechnologies/tyk-pump/storage"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type MockedPump struct {
@@ -48,6 +51,94 @@ func (p *MockedPump) WriteData(ctx context.Context, keys []interface{}) error {
 func (p *MockedPump) Shutdown() error {
 	p.TurnedOff = true
 	return nil
+}
+
+type expiringAnalyticsStore struct {
+	storage.AnalyticsStorage
+	mu      sync.Mutex
+	records []interface{}
+	expires time.Time
+	polls   chan struct{}
+}
+
+func (s *expiringAnalyticsStore) GetAndDeleteSet(key string, chunk int64, expire time.Duration) ([]interface{}, error) {
+	if key != storage.ANALYTICS_KEYNAME {
+		return nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer func() { s.polls <- struct{}{} }()
+	if !s.expires.IsZero() && time.Now().After(s.expires) {
+		s.records = nil
+	}
+	n := min(int64(len(s.records)), chunk)
+	result := s.records[:n]
+	s.records = s.records[n:]
+	s.expires = time.Now().Add(expire)
+	return result, nil
+}
+
+func (s *expiringAnalyticsStore) RefreshAnalyticsExpiry(_ context.Context, key string, expire time.Duration) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if key == storage.ANALYTICS_KEYNAME && time.Now().Before(s.expires) {
+		s.expires = time.Now().Add(expire)
+	}
+	return nil
+}
+
+type delayedAnalyticsPump struct {
+	MockedPump
+	delay time.Duration
+}
+
+func (p *delayedAnalyticsPump) GetName() string { return "Slow analytics pump" }
+
+func (p *delayedAnalyticsPump) WriteData(ctx context.Context, data []interface{}) error {
+	if p.CounterRequest == 0 {
+		time.Sleep(p.delay)
+	}
+	return p.MockedPump.WriteData(ctx, data)
+}
+
+func TestPurgeLoopPreservesQueuedAnalyticsDuringSlowWrites(t *testing.T) {
+	oldConfig, oldStore, oldPumps, oldSerializers := SystemConfig, AnalyticsStore, Pumps, AnalyticsSerializers
+	t.Cleanup(func() {
+		SystemConfig, AnalyticsStore, Pumps, AnalyticsSerializers = oldConfig, oldStore, oldPumps, oldSerializers
+	})
+	codec := serializer.NewAnalyticsSerializer(serializer.MSGP_SERIALIZER)
+	AnalyticsSerializers = []serializer.AnalyticsSerializer{codec}
+	SystemConfig = TykPumpConfiguration{DontPurgeUptimeData: true}
+	store := &expiringAnalyticsStore{polls: make(chan struct{}, 4)}
+	for _, id := range []string{"first", "second"} {
+		encoded, err := codec.Encode(&analytics.AnalyticsRecord{APIID: id})
+		require.NoError(t, err)
+		store.records = append(store.records, string(encoded))
+	}
+	analyticsTTL := 2 * time.Second
+	slow := &delayedAnalyticsPump{delay: analyticsTTL + 200*time.Millisecond}
+	healthy := &MockedPump{}
+	AnalyticsStore, Pumps = store, []pumps.Pump{slow, healthy}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go StartPurgeLoop(&wg, ctx, 1, 1, analyticsTTL, false)
+	t.Cleanup(func() {
+		cancel()
+		wg.Wait()
+	})
+	for range 2 {
+		select {
+		case <-store.polls:
+		case <-time.After(10 * time.Second):
+			t.Fatal("purge loop did not read both chunks")
+		}
+	}
+	cancel()
+	wg.Wait()
+	assert.Equal(t, 2, healthy.CounterRequest, "healthy backend should receive both records")
+	assert.Equal(t, 2, slow.CounterRequest, "slow backend should receive both records")
 }
 
 func TestFilterData(t *testing.T) {
@@ -298,8 +389,9 @@ func TestShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	go func() {
+		defer wg.Done()
 		for {
-			if checkShutdown(ctx, &wg) {
+			if checkShutdown(ctx) {
 				return
 			}
 		}
