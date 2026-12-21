@@ -696,12 +696,21 @@ func AggregateGraphData(data []interface{}, dbIdentifier string, aggregationTime
 
 // AggregateData calculates aggregated data, returns map orgID => aggregated analytics data
 func AggregateData(data []interface{}, trackAllPaths bool, ignoreTagPrefixList []string, dbIdentifier string, aggregationTime int) map[string]AnalyticsRecordAggregate {
+	return aggregateData(data, trackAllPaths, ignoreTagPrefixList, dbIdentifier, aggregationTime, false)
+}
+
+// AggregateSQLData includes records from APIs configured without an organization ID.
+func AggregateSQLData(data []interface{}, trackAllPaths bool, ignoreTagPrefixList []string, aggregationTime int) map[string]AnalyticsRecordAggregate {
+	return aggregateData(data, trackAllPaths, ignoreTagPrefixList, "", aggregationTime, true)
+}
+
+func aggregateData(data []interface{}, trackAllPaths bool, ignoreTagPrefixList []string, dbIdentifier string, aggregationTime int, includeRecordsWithoutOrg bool) map[string]AnalyticsRecordAggregate {
 	analyticsPerOrg := make(map[string]AnalyticsRecordAggregate)
 	for _, v := range data {
 		thisV := v.(AnalyticsRecord)
 		orgID := thisV.OrgID
 
-		if orgID == "" {
+		if orgID == "" && !includeRecordsWithoutOrg {
 			continue
 		}
 

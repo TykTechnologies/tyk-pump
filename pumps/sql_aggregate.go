@@ -256,7 +256,7 @@ func (c *SQLAggregatePump) WriteData(ctx context.Context, data []interface{}) er
 			aggregationTime = 60
 		}
 
-		analyticsPerOrg := analytics.AggregateData(data[startIndex:endIndex], c.SQLConf.TrackAllPaths, c.SQLConf.IgnoreTagPrefixList, "", aggregationTime)
+		analyticsPerOrg := analytics.AggregateSQLData(data[startIndex:endIndex], c.SQLConf.TrackAllPaths, c.SQLConf.IgnoreTagPrefixList, aggregationTime)
 
 		for orgID, ag := range analyticsPerOrg {
 
@@ -280,6 +280,10 @@ func (c *SQLAggregatePump) DoAggregatedWriting(ctx context.Context, table, orgID
 	dimensions := ag.Dimensions()
 	for _, d := range dimensions {
 		uID := hex.EncodeToString([]byte(fmt.Sprintf("%v", ag.TimeStamp.Unix()) + orgID + d.Name + d.Value))
+		if orgID == "" {
+			// Keep records without an organization separate from existing hex-encoded IDs.
+			uID = "unscoped:" + uID
+		}
 		rec := analytics.SQLAnalyticsRecordAggregate{
 			ID:             uID,
 			OrgID:          orgID,

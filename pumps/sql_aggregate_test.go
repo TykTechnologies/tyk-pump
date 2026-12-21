@@ -146,6 +146,38 @@ func TestSQLAggregateDoAggregatedWriting_UsesProvidedTable_SQLite(t *testing.T) 
 	assert.False(t, db.Migrator().HasTable(analytics.AggregateSQLTable))
 }
 
+func TestSQLAggregateWriteData_WithoutOrganization(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{UseJSONTags: true})
+	require.NoError(t, err)
+	sqlDB, err := db.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, sqlDB.Close()) })
+	require.NoError(t, db.AutoMigrate(&analytics.SQLAnalyticsRecordAggregate{}))
+
+	pump := &SQLAggregatePump{
+		SQLConf: &SQLAggregatePumpConf{SQLConf: SQLConf{BatchSize: 1000}},
+		db:      db,
+	}
+	pump.log = log.WithField("prefix", SQLAggregatePumpPrefix)
+	record := analytics.AnalyticsRecord{
+		APIID:        "api-1",
+		ResponseCode: http.StatusOK,
+		TimeStamp:    time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC),
+	}
+	namedRecord := record
+	namedRecord.OrgID = "default"
+	require.NoError(t, pump.WriteData(t.Context(), []interface{}{record, namedRecord}))
+	require.NoError(t, pump.WriteData(t.Context(), []interface{}{record}))
+
+	var totals []analytics.SQLAnalyticsRecordAggregate
+	require.NoError(t, db.Where("dimension = ? AND dimension_value = ?", "", "total").Order("org_id").Find(&totals).Error)
+	require.Len(t, totals, 2)
+	assert.Empty(t, totals[0].OrgID)
+	assert.Equal(t, 2, totals[0].Hits)
+	assert.Equal(t, "default", totals[1].OrgID)
+	assert.Equal(t, 1, totals[1].Hits)
+}
+
 // TestSQLAggregateDoAggregatedWriting_IDOrder_SQLite checks that SQLAggregatePump upserts
 // rows sorted by ID (TT-9424) without needing PostgreSQL. The input spreads hits over
 // 32 API IDs so the apiid dimension map has many keys. With one key per map,
