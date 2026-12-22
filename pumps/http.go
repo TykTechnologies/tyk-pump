@@ -45,29 +45,69 @@ type HTTPPumpConf struct {
 	// The prefix for the environment variables that will be used to override the configuration.
 	// Defaults to `TYK_PMP_PUMPS_HTTP_META`
 	EnvPrefix string `mapstructure:"meta_env_prefix"`
-	// Endpoint the records are POSTed to, for example `https://collector.example.com/ingest`.
+	// Sets the URL that Tyk Pump sends the records to with `POST`.
+	//
+	// Example: `https://collector.example.com/ingest`.
+	//
+	// Default: none. If you don't set it, the HTTP pump doesn't start.
 	URL string `json:"url" mapstructure:"url"`
-	// Extra headers added to every request, for example `{"Authorization": "Bearer <token>"}`.
-	// When set through the environment the format is `Name1:value1,Name2:value2`, so a value
-	// set that way cannot contain `,` or `:`.
+	// Sets extra headers that Tyk Pump adds to every request.
+	//
+	// In `pump.conf`: `{"Authorization": "Bearer <token>", "X-Source": "tyk"}`
+	//
+	// As an environment variable: `Authorization:Bearer <token>,X-Source:tyk`
+	//
+	// A value that you set as an environment variable cannot contain `,` or `:`.
+	//
+	// Default: none
 	Headers map[string]string `json:"headers" mapstructure:"headers"`
-	// Path to the PEM file with trusted CA certificates used to verify the server's certificate.
+	// Sets the path to a PEM file with the CA certificates that verify the server's certificate.
+	// When set, Tyk Pump trusts only these CAs and not the system CAs.
+	//
+	// Default: none. Tyk Pump uses the system CAs.
 	SSLCAFile string `json:"ssl_ca_file" mapstructure:"ssl_ca_file"`
-	// Path to the PEM file with the client certificate, for mutual TLS.
+	// Sets the path to a PEM file with the client certificate for mutual TLS.
+	//
+	// Default: none
+	//
+	// Since: `1.19.0`
+	//
+	// Requires: [ssl_key_file](#pumps-http-meta-ssl_key_file)
 	SSLCertFile string `json:"ssl_cert_file" mapstructure:"ssl_cert_file"`
-	// Path to the PEM file with the client private key, for mutual TLS.
+	// Sets the path to a PEM file with the client private key for mutual TLS.
+	//
+	// Default: none
+	//
+	// Since: `1.19.0`
+	//
+	// Requires: [ssl_cert_file](#pumps-http-meta-ssl_cert_file)
 	SSLKeyFile string `json:"ssl_key_file" mapstructure:"ssl_key_file"`
-	// SSL server name used in the TLS connection.
+	// Sets the server name that Tyk Pump sends in SNI and checks in the server's certificate.
+	//
+	// Default: none. Tyk Pump uses the host from `url`.
 	SSLServerName string `json:"ssl_server_name" mapstructure:"ssl_server_name"`
 	// Maximum number of records sent in one request. Default value is `500`.
 	BatchSize int `json:"batch_size" mapstructure:"batch_size"`
-	// Maximum size in bytes of the uncompressed JSON body of one request. A batch is split
-	// before it grows past this size, and a single record larger than it is dropped.
-	// Default value is `10485760` (10 MiB).
+	// Sets the maximum size of the uncompressed JSON body for a single request.
+	// Tyk Pump splits a batch before it exceeds this size.
+	//
+	// Default: `10485760` (10 MiB)
+	//
+	// Range: `1` or more. `0` or a negative number uses the default.
+	//
+	// Since: `1.19.0`
+	//
+	// Note:
+	//   Tyk Pump drops a single record that is larger than this size.
 	MaxBodyBytes int `json:"max_body_bytes" mapstructure:"max_body_bytes"`
-	// Maximum number of retries for a request that fails with a network error, a 5xx or a 429.
-	// Any other 4xx is permanent and the batch is dropped. Set it to `0` to disable retries.
-	// Default value is `3`.
+	// Sets the maximum number of retries for a request that fails with a network error, a 5xx status, or a 429 status.
+	//
+	// Default: `3`
+	//
+	// Range: `0` or more. `0` turns off retries.
+	//
+	// Note:
+	//   Tyk Pump drops the batch after the last retry fails, or at once on any other 4xx status.
 	MaxRetries *uint64 `json:"max_retries" mapstructure:"max_retries"`
 	// Timeout in seconds of a single request attempt, including reading the response.
 	// It applies even when the base `timeout` option is not set. Default value is `30`.
@@ -76,7 +116,9 @@ type HTTPPumpConf struct {
 	Gzip bool `json:"gzip" mapstructure:"gzip"`
 	// Only send records of MCP traffic (records whose `mcp_stats.is_mcp` is true). Default value is `false`.
 	MCPOnly bool `json:"mcp_only" mapstructure:"mcp_only"`
-	// Controls whether the pump client verifies the server's certificate chain and host name.
+	// Skips verification of the server's certificate chain and hostname when `true`.
+	//
+	// Default: `false`
 	SSLInsecureSkipVerify bool `json:"ssl_insecure_skip_verify" mapstructure:"ssl_insecure_skip_verify"`
 }
 
