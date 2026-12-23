@@ -1,0 +1,18 @@
+# How /verify builds and tests Pump after merge. Follows .agents/verify-slot-v1.schema.json.
+schema: verify-slot-v1
+product: Tyk Pump
+# Starts on MongoDB, the first database below. This environment has no MDCB: check a change to the hybrid pump in kyt's
+# data-plane environment as well, or report it as not covered.
+environment: api-integration --components=all
+# The Pump configuration kyt can start here. MySQL and the other backends are not covered: report them as not run.
+databases: [mongo, postgres]
+paired: [TykTechnologies/tyk, TykTechnologies/tyk-sink, TykTechnologies/tyk-analytics]
+# Run these one after another: test-databases starts Redis, MongoDB, PostgreSQL and MySQL for the Go tests.
+# MONGO_DRIVER is needed because kyt's MongoDB is too new for the default mgo driver. kyt sets no TYK_TEST_POSTGRES or
+# TYK_TEST_MYSQL, so the SQL tests skip here: report them as not run (docs/agents/testing.md, "With kyt").
+tests:
+  - name: test-databases
+    run: ./kyt.sh test-env up mongo
+  - name: go
+    run: env MONGO_DRIVER=mongo-go ./kyt.sh tool test-go run pump --base={parent}
+transition: Ready for Testing
