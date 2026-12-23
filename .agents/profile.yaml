@@ -1,0 +1,57 @@
+# Facts about Tyk Pump for Tyk's shared engineering commands. Rules stay in AGENTS.md.
+# This repository is public: no customer names, secrets or internal links here.
+schema: project-profile-v1
+contract_version: 2
+product: Tyk Pump
+jira:
+  project: TT
+  component: Tyk Pump
+repositories:
+  - TykTechnologies/tyk-pump
+base_branches:
+  - master
+  - "release-**"
+  - "epic/**"
+  - "TT-*-feature-branch"
+linked_repos:
+  - TykTechnologies/tyk
+  - TykTechnologies/tyk-sink
+  - TykTechnologies/tyk-analytics
+  - TykTechnologies/storage
+  - TykTechnologies/gorm
+  - TykTechnologies/gorpc
+kyt:
+  # Pump writing straight to the database, next to a Gateway and a Dashboard. For the hybrid pump use kyt's
+  # data-plane environment, where Pump sends records to MDCB.
+  environment: api-integration --components=all
+  # ../../.. is the kyt checkout the lane was made from (<workspace>/.claude/worktrees/<lane>): --from main fails
+  # when no kyt worktree is on main.
+  lane_setup:
+    - ./kyt.sh cp-worktree --from ../../..
+    - ./kyt.sh go-version gomod
+docs:
+  guide: AGENTS.md
+  topics: docs/agents/
+  public: TykTechnologies/tyk-docs:api-management/tyk-pump.mdx
+review:
+  lenses: [correctness, tests, security, compatibility]
+  known_failing_checks:
+    - name: drift / drift-check
+      why: Explained only when the pull request changes no file in .github or ci whose header names gromit. Those files are generated from templates kept elsewhere.
+    - name: dep-guard / dependency-guard
+      why: Fails until a reviewer adds the deps-reviewed label when go.mod or go.sum changes; explained only while that label is missing. The release build and the API and upgrade tests wait for it, so while it is red they have not run.
+    - name: dep-guard
+      why: Explained only when skipped on a merge commit, because the job runs on pull requests only.
+    - name: Aggregated CI Status
+      why: Explained when skipped on a merge commit, because the job runs on pull requests only; it must then have passed on the pull request's head. On a pull request, explained only on a draft or while dep-guard is red.
+    - name: Unit Tests
+      why: The "Unit Tests & Linting" aggregate. Explained only when skipped on a merge commit, because the job runs on pull requests only; read the "Go ... tests" job there instead. A red one is real.
+    - name: upgrade-tests
+      why: Explained only when skipped on a merge commit, or on a pull request while dep-guard is red or on a draft. A red one is real.
+    - name: SonarCloud Code Analysis
+      why: Explained only on a merge commit whose base branch was already red before it. On a pull request it judges the new code, so a red one is real.
+    - name: validate
+      why: The Jira linter. Explained only on a release-bot pull request, whose branch starts with merge/release-; the linter rejects the bot's branch and title.
+    - name: Visor
+      why: The AI reviewer's lenses fail when they post findings. Read and answer them; a red lens is review feedback, not a broken build.
+  paired_repos: [TykTechnologies/tyk, TykTechnologies/tyk-sink, TykTechnologies/tyk-analytics]
