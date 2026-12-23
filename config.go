@@ -213,7 +213,8 @@ type TykPumpConfiguration struct {
 	// The health check endpoint is a liveness probe. It returns a HTTP 200 OK response if Pump is running.
 	// You can configure both the endpoint name and the port.
 	// TYKCONFIGHEADEREND
-	// The name of the liveness endpoint (default: "health").
+	// The name of the liveness endpoint, without the leading slash (default: "health").
+	// A leading slash makes the endpoint return `404`.
 	HealthCheckEndpointName string `json:"health_check_endpoint_name"`
 
 	// Controls the frequency at which Tyk Pump should perform regular collection and purge
