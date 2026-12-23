@@ -29,7 +29,7 @@ type PumpConfig struct {
 	// Current valid types are: `mongo`, `mongo-pump-selective`, `mongo-pump-aggregate`, `csv`,
 	// `elasticsearch`, `influx`, `influx2`, `moesif`, `statsd`, `segment`, `graylog`, `splunk`, `hybrid`, `prometheus`,
 	// `logzio`, `dogstatsd`, `kafka`, `syslog`, `sql`, `sql_aggregate`, `stdout`, `timestream`, `mongo-graph`,
-	// `sql-graph`, `sql-graph-aggregate`, `resurfaceio`.
+	// `sql-graph`, `sql-graph-aggregate`, `resurfaceio`, `http`.
 	Type string `json:"type"`
 	// This feature adds a new configuration field in each pump called filters and its structure is
 	// the following:
