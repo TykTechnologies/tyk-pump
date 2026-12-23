@@ -1,6 +1,6 @@
 ---
 description: What the Gateway, Dashboard, MDCB and stored data rely on in Pump, and where a new record field has to go. Read before changing the analytics record, aggregates, serializers, a table or collection, the hybrid pump, an exported name in pumps/, or a setting.
-paths: ["analytics/**", "serializer/**", "pumps/hybrid.go", "pumps/mongo*.go", "pumps/sql*.go", "pumps/graph_*.go", "pumps/mcp_*.go", "pumps/common.go", "pumps/pump.go", "config.go", "storage/**", "go.mod"]
+paths: ["analytics/**", "serializer/**", "pumps/**", "config.go", "storage/**", "go.mod"]
 ---
 
 # Compatibility

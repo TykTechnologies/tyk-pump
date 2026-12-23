@@ -1,6 +1,6 @@
 ---
 description: What sensitive data passes through Pump and how to handle it in logs, settings and outputs. Read before logging anything, adding a setting that holds a secret, or changing TLS or what a record contains.
-paths: ["pumps/**", "main.go", "config.go", "kv.go", "storage/**", "retry/**", "logger/**"]
+paths: ["analytics/**", "serializer/**", "pumps/**", "main.go", "config.go", "kv.go", "storage/**", "retry/**", "logger/**"]
 ---
 
 # Security

@@ -17,7 +17,7 @@ paths: ["**/*_test.go", "bin/ci-test.sh", "docker-compose-ci-tests.yml", ".githu
 | `TYK_TEST_MYSQL` | MySQL tests **skip** |
 | `MONGO_DRIVER` | MongoDB tests use the old `mgo` driver, which cannot connect to MongoDB 5.1 or later |
 
-The values are in `.github/workflows/ci-test.yml`. Redis tests expect `localhost:6379`. The MongoDB address is fixed in `pumps/mgo_helper_test.go`: `localhost:27017`, database `test`, which tests drop. Never run them against a server whose data you need.
+The two `TYK_TEST_*` values are in `.github/workflows/ci-test.yml`; `bin/ci-test.sh` sets `MONGO_DRIVER`. Redis tests expect `localhost:6379`. The MongoDB address is fixed in `pumps/mgo_helper_test.go`: `localhost:27017`, database `test`, which tests drop. Never run them against a server whose data you need.
 
 ## What CI runs
 
