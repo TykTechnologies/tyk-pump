@@ -107,8 +107,8 @@ func (g *MCPSQLPump) GetEnvPrefix() string {
 	return g.Conf.EnvPrefix
 }
 
-// writeMCPBatch writes a slice of MCP records to the DB in batches.
-func (g *MCPSQLPump) writeMCPBatch(ctx context.Context, recs []*analytics.MCPRecord) {
+// writeMCPBatch writes a slice of MCP records to the DB in batches and returns the batches that failed.
+func (g *MCPSQLPump) writeMCPBatch(ctx context.Context, recs []*analytics.MCPRecord) (failures sqlWriteFailures) {
 	for ri := 0; ri < len(recs); ri += g.Conf.BatchSize {
 		ends := ri + g.Conf.BatchSize
 		if ends > len(recs) {
@@ -116,8 +116,10 @@ func (g *MCPSQLPump) writeMCPBatch(ctx context.Context, recs []*analytics.MCPRec
 		}
 		if tx := g.db.WithContext(ctx).Create(recs[ri:ends]); tx.Error != nil {
 			g.log.Error(tx.Error)
+			failures.add(ends-ri, tx.Error)
 		}
 	}
+	return failures
 }
 
 // ensureMCPShardedTable switches the DB handle to the date-specific shard table,
@@ -143,6 +145,7 @@ func (g *MCPSQLPump) WriteData(ctx context.Context, data []interface{}) error {
 		return nil
 	}
 
+	var failures sqlWriteFailures
 	startIndex := 0
 	endIndex := dataLen
 
@@ -165,8 +168,14 @@ func (g *MCPSQLPump) WriteData(ctx context.Context, data []interface{}) error {
 			i = dataLen
 		}
 
-		g.writeMCPBatch(ctx, mcpRecords[startIndex:endIndex])
+		if f := g.writeMCPBatch(ctx, mcpRecords[startIndex:endIndex]); f.first != nil {
+			failures.add(f.records, f.first)
+		}
 		startIndex = i
+	}
+
+	if err := failures.err(dataLen); err != nil {
+		return err
 	}
 
 	g.log.Info("Purged ", dataLen, " records...")
