@@ -50,7 +50,7 @@ Tyk engineers: put the Jira key in both the branch name and the pull request tit
 - **`WriteData` receives a context.** When the pump has a `timeout`, the caller stops waiting once it passes, but the call keeps running, so pass the context to every network call.
 - **Do not change the records passed to `WriteData`.** Pumps without filters share the same slice.
 - **Settings keep their names and defaults.** A renamed setting keeps the old one working, marked deprecated in its comment.
-- **Never log credentials, connection strings or records above debug level.** See [docs/agents/security.md](docs/agents/security.md).
+- **Never log credentials or connection strings, at any level, and never log records above debug level.** See [docs/agents/security.md](docs/agents/security.md).
 - Format with `gofmt -s` and `goimports`; `bin/ci-test.sh` fails otherwise. Do not import `io/ioutil` or `github.com/pkg/errors` in new code.
 - Do not edit generated files by hand: `analytics/proto/analytics.pb.go` comes from `analytics/analytics.proto`.
 - Files in `.github/` and `ci/` whose header names gromit are generated in `TykTechnologies/gromit`; change them there.
