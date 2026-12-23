@@ -39,14 +39,14 @@ The purge loop runs every `purge_delay` seconds. It takes records out of Redis w
 
 ## Branches
 
-Fixes land on `master` first, then go to release branches (`release-X.Y`, and `release-X.Y.Z` once frozen). Backports are cherry-picks the release bot opens from a `/release to <branch>` comment on the merged pull request. Larger work can use an `epic/` branch.
+Fixes land on `master` first, then go to release branches (`release-X.Y`, and `release-X.Y.Z` once frozen). Backports are cherry-picks the release bot opens from a `/release to <branch>` comment on the merged pull request. Larger work can use a shared branch, named `epic/...` or `TT-1234-...-feature-branch`, that merges into `master` when done.
 
 Tyk engineers: put the Jira key in both the branch name and the pull request title, for example `TT-1234-short-name` and `[TT-1234] Short title`; CI checks them.
 
 ## Conventions
 
 - **The record is a contract.** Add fields; do not rename, retype or remove them. A new field has several places to go: [docs/agents/compatibility.md](docs/agents/compatibility.md).
-- **A new pump** gets its own file in `pumps/`, a line in `pumps/init.go`, embeds `CommonPumpConfig`, and returns a fresh value from `New()`. Read its environment variables with `processPumpEnvVars`. Document it in `README.md`, and add its name to the list of valid types above `PumpConfig.Type` in `config.go`.
+- **A new pump** gets its own file in `pumps/`, a line in `pumps/init.go`, embeds `CommonPumpConfig`, and returns a fresh value from `New()`. Read its environment variables with `processPumpEnvVars`. Document it in `README.md`. `AvailablePumps` in `pumps/init.go` is the full list of pump types; the comment above `PumpConfig.Type` in `config.go` feeds the docs and lacks some, so add the new name there too.
 - **`WriteData` receives a context.** When the pump has a `timeout`, the caller stops waiting once it passes, but the call keeps running, so pass the context to every network call.
 - **Do not change the records passed to `WriteData`.** Pumps without filters share the same slice.
 - **Settings keep their names and defaults.** A renamed setting keeps the old one working, marked deprecated in its comment.
