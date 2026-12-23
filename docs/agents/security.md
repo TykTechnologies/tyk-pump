@@ -23,4 +23,4 @@ A record can carry the API key, the IP address and the full request and response
 
 Use `NewTLSConfig` in `pumps/common.go` for a new pump. Certificate checks stay on by default; `ssl_insecure_skip_verify` is the operator's choice.
 
-FIPS builds use the `boringcrypto` tag, which restricts TLS (`pumps/fips.go`).
+There are two FIPS builds. The released packages are built with the `fips` tag and `GOFIPS140` (`ci/goreleaser/goreleaser.yml`). `make build-fips` and CI's second test pass use the `boringcrypto` tag instead, the only one that compiles `pumps/fips.go`. Check a TLS change against both.

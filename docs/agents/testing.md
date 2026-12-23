@@ -21,7 +21,7 @@ The two `TYK_TEST_*` values are in `.github/workflows/ci-test.yml`; `bin/ci-test
 
 ## What CI runs
 
-`bin/ci-test.sh` runs `go vet`, the format checks, then every package. It runs `pumps` once with `MONGO_DRIVER=mgo` and once with `mongo-go`, without the race detector, and runs every package again with `GOEXPERIMENT=boringcrypto`. It stops at the first package that fails, so later packages have not run.
+`bin/ci-test.sh` runs `go vet`, the format checks, then every package. It runs `pumps` once with `MONGO_DRIVER=mgo` and once with `mongo-go`, without the race detector, and runs every package again with `GOEXPERIMENT=boringcrypto` and `-tags=boringcrypto`. It stops at the first package that fails, so later packages have not run.
 
 The `Go Test` job in the Linter workflow runs the tests again without PostgreSQL or MySQL, so a pass there says nothing about SQL.
 

@@ -25,7 +25,7 @@ The purge loop runs every `purge_delay` seconds. It takes records out of Redis w
 ## Build and run
 
 - `go build .` builds the `tyk-pump` binary. The Go version is the one in `go.mod`.
-- `make build-fips` builds with `GOEXPERIMENT=boringcrypto`; CI runs the tests in that mode too.
+- `make build-fips` builds with `GOEXPERIMENT=boringcrypto` and `-tags=boringcrypto`; CI runs the tests in that mode too. The released FIPS packages are built differently: [docs/agents/security.md](docs/agents/security.md#tls).
 - `./tyk-pump --conf=<file>` runs it. `pump.example.conf` is a starting point. It needs Redis.
 
 ## Tests
