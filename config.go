@@ -155,7 +155,8 @@ type TykPumpConfiguration struct {
 	// reset the analytics record TTL.
 	PurgeChunk int64 `json:"purge_chunk"`
 	// The number of seconds for the analytics records TTL. It only works if `purge_chunk` is
-	// enabled. Defaults to `60` seconds.
+	// enabled. Defaults to `60` seconds. While Pump is draining a queue, it refreshes
+	// the TTL so records waiting behind a slow pump can survive until the next read.
 	StorageExpirationTime int64 `json:"storage_expiration_time"`
 
 	// Example Uptime Pump configuration:
