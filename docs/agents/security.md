@@ -16,7 +16,7 @@ A record can carry the API key, the IP address and the full request and response
 ## Secrets in settings
 
 - Do not log a whole configuration struct. Log named fields that hold no secret.
-- Mask connection strings: `GetBlurredURL` for MongoDB, `retry.RedactURL` for an HTTP address. `TestHTTPPump_URLCredentialsAreNotLogged` shows how to test it.
+- Mask connection strings: `retry.RedactURL` for an HTTP address, `GetBlurredURL` for MongoDB. `GetBlurredURL` can return an address unchanged when the password is shorter than three characters or there is no `user:password` pair, so do not rely on it for those. `TestHTTPPump_URLCredentialsAreNotLogged` shows how to test it.
 - Settings can refer to a secret store with a `kv://` reference. A pump that reads its variables with `processPumpEnvVars` supports this. Deprecated `PMP_*` variables do not, and Pump stops at start-up when one holds a reference: keep that.
 
 ## TLS

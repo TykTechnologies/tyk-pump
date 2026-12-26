@@ -4,11 +4,22 @@ product: Tyk Pump
 # Starts on MongoDB, the first database below. This environment has no MDCB: check a change to the hybrid pump in kyt's
 # data-plane environment as well, or report it as not covered.
 environment: api-integration --components=all
-# The databases this environment can start; PostgreSQL is for changes to the SQL pumps. The Go tests below cover MongoDB
-# only. MySQL and the other backends are not covered at all: report them as not run.
-databases: [mongo, postgres]
+# The databases Pump supports; PostgreSQL and MySQL are for changes to the SQL pumps. This environment starts MongoDB or
+# PostgreSQL, never MySQL, and the Go tests below cover MongoDB only. Report MySQL and the other backends as not run.
+databases: [mongo, postgres, mysql]
+# The Tyk forks go.mod pins by commit; the merge gate checks each commit is merged. gorm is pinned in the replace line.
+pins:
+  - file: go.mod
+    module: github.com/TykTechnologies/gorm
+    repo: TykTechnologies/gorm
+    branches: [master]
+  - file: go.mod
+    module: github.com/TykTechnologies/gorpc
+    repo: TykTechnologies/gorpc
+    branches: [master]
 paired: [TykTechnologies/tyk, TykTechnologies/tyk-sink, TykTechnologies/tyk-analytics]
-# Run these one after another: test-databases starts Redis, MongoDB, PostgreSQL and MySQL for the Go tests.
+# Run these one after another: test-databases always starts Redis, MongoDB, PostgreSQL and MySQL; its mongo
+# argument only picks the settings kyt writes to .env.test.
 # MONGO_DRIVER is needed because kyt's MongoDB is too new for the default mgo driver. kyt sets no TYK_TEST_POSTGRES or
 # TYK_TEST_MYSQL, so the SQL tests skip here: report them as not run (docs/agents/testing.md, "With kyt").
 tests:

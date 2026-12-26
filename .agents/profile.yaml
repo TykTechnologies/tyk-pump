@@ -38,10 +38,8 @@ review:
   known_failing_checks:
     - name: drift / drift-check
       why: Explained only when the pull request changes no file in .github or ci whose header names gromit. Those files are generated from templates kept elsewhere.
-    - name: dep-guard / dependency-guard
-      why: Fails until a reviewer adds the deps-reviewed label when go.mod or go.sum changes; explained only while that label is missing. The release build and the API and upgrade tests wait for it, so while it is red they have not run.
     - name: dep-guard
-      why: Explained only when skipped on a merge commit, because the job runs on pull requests only.
+      why: Fails until a reviewer adds the deps-reviewed label when go.mod or go.sum changes. A red one is explained only while that label is missing; the release build and the API and upgrade tests wait for it, so they have not run. A skipped one is explained only on a merge commit, because the job runs on pull requests only.
     - name: Aggregated CI Status
       why: Explained when skipped on a merge commit, because the job runs on pull requests only; it must then have passed on the pull request's head. On a pull request, explained only on a draft or while dep-guard is red.
     - name: Unit Tests

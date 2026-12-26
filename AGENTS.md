@@ -66,7 +66,7 @@ What each relies on, and the order to merge in: [docs/agents/compatibility.md](d
 
 ## Profile
 
-`.agents/profile.yaml` holds the facts Tyk's engineering tooling reads: Jira project, branches, linked repositories, the kyt environment for local checks, where the docs are, review lenses and how to read CI checks. `.agents/verify.yaml` says how `/verify` builds and tests Pump after merge. Both follow the schema copies in `.agents/`. Rules stay in Markdown: this file and `docs/agents/`.
+`.agents/profile.yaml` holds the facts Tyk's engineering tooling reads: Jira project, branches, linked repositories, the kyt environment for local checks, where the docs are, review lenses and how to read CI checks. `.agents/verify.yaml` says how `/verify` builds and tests Pump after merge. Both follow the schema copies in `.agents/`, taken unchanged from `schemas/` in `TykTechnologies/tyk-agentic-development` at commit `bbb9596`. Rules stay in Markdown: this file and `docs/agents/`.
 
 ## Limits
 

@@ -21,3 +21,4 @@ How to write and run tests is in [testing.md](testing.md).
 - **Cached results hide a missing service.** Go does not notice that a database stopped. Always pass `-count=1`.
 - **PostgreSQL tests leave tables behind.** Recreate the containers for a clean schema (`docker compose -f docker-compose-ci-tests.yml down -v`).
 - **`fmt.log` and `imports.log` are leftovers** from one old commit. Nothing reads them.
+- **`utils/ci-test.sh` is an unused copy of `bin/ci-test.sh`.** Only the old `.travis.yml` calls it. CI runs the one in `bin/`, so change that one.
